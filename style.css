@@ -1,21 +1,95 @@
-/* 酒馆输入框修复助手 v3.20
-   高度通过 CSS 变量 --stif-height 控制，可在扩展面板里实时调整 */
-
-:root {
-  --stif-height: 44px;
+html.st-input-fix-enabled {
+    --stif-height: 44px;
 }
 
-textarea#send_textarea,
-textarea#send_textarea:focus {
-  height: var(--stif-height) !important;
-  max-height: var(--stif-height) !important;
-  min-height: var(--stif-height) !important;
-  resize: none !important;
-  overflow-y: auto !important;
-  overscroll-behavior: contain !important;
-  field-sizing: fixed !important;
+html.st-input-fix-enabled textarea#send_textarea,
+html.st-input-fix-enabled textarea#send_textarea:focus {
+    height: var(--stif-height) !important;
+    max-height: var(--stif-height) !important;
+    min-height: var(--stif-height) !important;
+    resize: none !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain !important;
+    field-sizing: fixed !important;
 }
 
-#send_form {
-  min-height: var(--stif-height) !important;
+html.st-input-fix-enabled #send_form {
+    min-height: var(--stif-height) !important;
+}
+
+html.st-input-fix-enabled #form_sheld {
+    flex-shrink: 0;
+}
+
+html.st-input-fix-enabled.st-input-fix-keyboard #sheld {
+    height: var(--stif-sheld-height) !important;
+    min-height: 0 !important;
+    max-height: var(--stif-sheld-height) !important;
+}
+
+html.st-input-fix-enabled.st-input-fix-keyboard #chat {
+    max-height: none !important;
+}
+
+#st-input-fix-panel .stif-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#st-input-fix-panel .stif-version {
+    margin-left: 4px;
+    font-size: 0.85em;
+    font-weight: 400;
+    opacity: 0.7;
+}
+
+#st-input-fix-panel .stif-dot {
+    color: #8c959f;
+    font-size: 0.8em;
+}
+
+#st-input-fix-panel .stif-dot.is-enabled {
+    color: #2da44e;
+}
+
+#st-input-fix-panel .stif-settings {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 2px 2px;
+}
+
+#st-input-fix-panel .stif-summary,
+#st-input-fix-panel .stif-status,
+#st-input-fix-panel .stif-update {
+    font-size: 12px;
+    opacity: 0.8;
+}
+
+#st-input-fix-panel .stif-status {
+    background: var(--SmartThemeBodyBackground, transparent);
+    border-radius: 4px;
+    padding: 4px 6px;
+}
+
+#st-input-fix-panel .stif-update {
+    cursor: pointer;
+    text-align: center;
+}
+
+#st-input-fix-panel .stif-update-available {
+    color: #cf222e;
+    opacity: 1;
+}
+
+#st-input-fix-panel .stif-height-row,
+#st-input-fix-panel .stif-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#st-input-fix-panel .stif-height-row input {
+    width: 62px;
 }
