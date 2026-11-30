@@ -1,8 +1,8 @@
 (function () {
     'use strict';
 
-    var VERSION = 'v3.22';
-    var CURRENT_VERSION = '3.22.0';
+    var VERSION = 'v3.23';
+    var CURRENT_VERSION = '3.23.0';
     var KEY = 'st-input-fix-settings';
     var IS_TOUCH = window.matchMedia
         ? window.matchMedia('(pointer: coarse)').matches
@@ -47,6 +47,10 @@
     var focusGraceTarget = null;
     var focusGraceTimer = null;
     var nativeBlur = null;
+    var orientation = window.screen.orientation;
+    var lastOrientationAngle = orientation && typeof orientation.angle === 'number'
+        ? orientation.angle
+        : (typeof window.orientation === 'number' ? window.orientation : null);
 
     function save() {
         try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {}
@@ -147,7 +151,7 @@
         if (pinTimer) return;
         pinTimer = setTimeout(function () {
             pinTimer = null;
-            evaluateKeyboard();
+            if (s.autoAdjust) evaluateKeyboard();
             updateViewportPin();
         }, 16);
     }
@@ -285,6 +289,12 @@
     }
 
     function onOrientationChange() {
+        var current = window.screen.orientation;
+        var angle = current && typeof current.angle === 'number'
+            ? current.angle
+            : (typeof window.orientation === 'number' ? window.orientation : null);
+        if (angle !== null && angle === lastOrientationAngle) return;
+        lastOrientationAngle = angle;
         clearFocusProtection();
         closeKeyboard();
         keyboardBaseline = 0;
