@@ -19,16 +19,11 @@ const [indexJs, styleCss, stStyleCss, stMobileCss, manifestText] = await Promise
 const manifest = JSON.parse(manifestText);
 const coreStyleCss = stStyleCss.replace(/^@import[^;]+;\s*$/gm, '');
 
-const scenarios = process.env.SCENARIO ? [process.env.SCENARIO] : ['mobile-enabled', 'mobile-disabled', 'mobile-disable-runtime', 'mobile-pin-off', 'mobile-auto-off', 'desktop', 'keyboard-visual', 'keyboard-resizes-content', 'keyboard-close', 'address-bar', 'panel-native', 'panel-toggle', 'height-change', 'typing', 'foreign-focus-stall', 'foreign-auto-focus', 'foreign-focus-release', 'foreign-theme-observer'];
+const scenarios = process.env.SCENARIO ? [process.env.SCENARIO] : ['mobile-enabled', 'mobile-disabled', 'mobile-disable-runtime', 'mobile-pin-off', 'mobile-auto-off', 'desktop', 'keyboard-visual', 'keyboard-resizes-content', 'keyboard-close', 'address-bar', 'panel-native', 'panel-toggle', 'height-change', 'typing', 'foreign-focus-stall', 'foreign-auto-focus', 'foreign-focus-release', 'foreign-theme-observer', 'update-path'];
 const browser = process.env.BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 let html;
 
 const server = http.createServer((req, res) => {
-    if (new URL(req.url, 'http://localhost').pathname !== '/') {
-        res.writeHead(404);
-        res.end();
-        return;
-    }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(html);
 });
@@ -257,6 +252,23 @@ body { margin: 0; }
       await wait(30);
       test('real theme changes still reach foreign color calculation', window.__themeCalls === 1, { themeCalls: window.__themeCalls });
     }
+    if (scenario === 'update-path') {
+      window.fetch = async (url, options = {}) => {
+        if (String(url).includes('/csrf-token')) return { ok: true, json: async () => ({ token: 'test' }) };
+        if (String(url).includes('/api/extensions/update')) {
+          window.__updateBody = JSON.parse(options.body);
+          return { ok: true, json: async () => ({ shortCommitHash: 'abc1234' }) };
+        }
+        return { ok: false, status: 404, text: async () => '' };
+      };
+      const update = document.getElementById('stif-update');
+      update.textContent = '发现新版本 v9.9.9，点击更新';
+      update.click();
+      await wait(100);
+      test('updater uses the actual installed extension folder',
+          window.__updateBody && window.__updateBody.extensionName === 'custom-folder',
+          window.__updateBody);
+    }
     if (scenario === 'typing') {
       ta.focus();
       ta.value = '回归测试';
@@ -285,7 +297,7 @@ try {
                 '--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run', '--no-default-browser-check',
                 '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--disable-sync',
                 '--metrics-recording-only', '--mute-audio', `--user-data-dir=${scenarioProfile}`, '--window-size=390,844',
-                '--virtual-time-budget=2500', '--dump-dom', `http://127.0.0.1:${port}/?scenario=${scenario}`,
+                '--virtual-time-budget=2500', '--dump-dom', `http://127.0.0.1:${port}${scenario === 'update-path' ? '/scripts/extensions/custom-folder/index.js' : '/'}?scenario=${scenario}`,
             ], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 15000 }));
         } finally {
             await rm(scenarioProfile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

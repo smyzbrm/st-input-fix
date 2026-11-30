@@ -1,8 +1,17 @@
 (function () {
     'use strict';
 
-    var VERSION = 'v3.24';
-    var CURRENT_VERSION = '3.24.0';
+    var VERSION = 'v3.24.1';
+    var CURRENT_VERSION = '3.24.1';
+    var SCRIPT_URL = (function () {
+        if (document.currentScript && document.currentScript.src) return document.currentScript.src;
+        try {
+            var match = String(new Error().stack).match(/https?:\/\/[^)\s]+/);
+            return match ? match[0] : '';
+        } catch (e) {
+            return '';
+        }
+    })();
     var KEY = 'st-input-fix-settings';
     var IS_TOUCH = window.matchMedia
         ? window.matchMedia('(pointer: coarse)').matches
@@ -442,6 +451,15 @@
             .catch(function () { return ''; });
     }
 
+    function getExtensionName() {
+        var marker = '/scripts/extensions/';
+        var index = SCRIPT_URL.indexOf(marker);
+        if (index === -1) return 'st-input-fix';
+        var parts = SCRIPT_URL.slice(index + marker.length).split('/');
+        var name = parts[0] === 'third-party' ? parts[1] : parts[0];
+        return name ? decodeURIComponent(name) : 'st-input-fix';
+    }
+
     function tryApiUpdate() {
         return import('../../../script.js')
             .then(function (mod) {
@@ -462,7 +480,7 @@
                 return fetch('/api/extensions/update', {
                     method: 'POST',
                     headers: headers,
-                    body: JSON.stringify({ extensionName: 'st-input-fix', global: false })
+                    body: JSON.stringify({ extensionName: getExtensionName(), global: false })
                 });
             })
             .then(function (response) {
