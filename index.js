@@ -1,8 +1,8 @@
 (function () {
     'use strict';
 
-    var VERSION = 'v3.24.1';
-    var CURRENT_VERSION = '3.24.1';
+    var VERSION = 'v3.24.2';
+    var CURRENT_VERSION = '3.24.2';
     var SCRIPT_URL = (function () {
         if (document.currentScript && document.currentScript.src) return document.currentScript.src;
         try {
@@ -26,7 +26,8 @@
         collapsed: false,
         focusAfterSend: false,
         autoAdjust: true,
-        quickCollapse: true
+        quickCollapse: true,
+        listenerCompat: true
     };
     var s = Object.assign({}, DEFAULTS);
 
@@ -43,6 +44,7 @@
     s.focusAfterSend = !!s.focusAfterSend;
     s.autoAdjust = s.autoAdjust !== false;
     s.quickCollapse = s.quickCollapse !== false;
+    s.listenerCompat = s.listenerCompat !== false;
 
     var root = document.documentElement;
     var keyboardOpen = false;
@@ -256,6 +258,42 @@
             && element && element.id === 'send_textarea'
             && document.activeElement === element
             && (directFocusTarget === element || focusGraceTarget === element);
+    }
+
+    var nativeWindowAddEventListener = null;
+    var nativeWindowRemoveEventListener = null;
+    var compatWindowAddEventListener = null;
+    var compatWindowRemoveEventListener = null;
+
+    function installGlobalListenerCompatibility() {
+        if (!s.listenerCompat || typeof window.addEventListener !== 'function') return false;
+        if (compatWindowAddEventListener && window.addEventListener === compatWindowAddEventListener) return true;
+        if (window.__stInputFixListenerCompat) return true;
+
+        nativeWindowAddEventListener = window.addEventListener;
+        nativeWindowRemoveEventListener = typeof window.removeEventListener === 'function' ? window.removeEventListener : null;
+        window.__stInputFixListenerCompat = true;
+        compatWindowAddEventListener = function (type, listener, options) {
+            return nativeWindowAddEventListener.call(this || window, type, listener, options);
+        };
+        window.addEventListener = compatWindowAddEventListener;
+        if (nativeWindowRemoveEventListener) {
+            compatWindowRemoveEventListener = function (type, listener, options) {
+                return nativeWindowRemoveEventListener.call(this || window, type, listener, options);
+            };
+            window.removeEventListener = compatWindowRemoveEventListener;
+        }
+        return true;
+    }
+
+    function uninstallGlobalListenerCompatibility() {
+        if (!nativeWindowAddEventListener || window.addEventListener !== compatWindowAddEventListener) return false;
+        window.addEventListener = nativeWindowAddEventListener;
+        if (nativeWindowRemoveEventListener && window.removeEventListener === compatWindowRemoveEventListener) {
+            window.removeEventListener = nativeWindowRemoveEventListener;
+        }
+        window.__stInputFixListenerCompat = false;
+        return true;
     }
 
     function installFocusGuard() {
@@ -547,6 +585,7 @@
                             '<label class="checkbox_label"><input type="checkbox" id="stif-quick"> 收起快速归位</label>' +
                             '<label class="checkbox_label"><input type="checkbox" id="stif-auto"> 自动检测并调节</label>' +
                             '<label class="checkbox_label"><input type="checkbox" id="stif-focus"> 发送后自动聚焦输入框</label>' +
+                            '<label class="checkbox_label"><input type="checkbox" id="stif-compat"> 热重载兼容补丁</label>' +
                             '<div class="stif-actions"><button id="stif-check" type="button" class="menu_button">立即自检</button><button id="stif-reset" type="button" class="menu_button">恢复默认</button></div>' +
                         '</div>' +
                     '</div>' +
@@ -568,6 +607,7 @@
         var cbQuick = document.getElementById('stif-quick');
         var cbAuto = document.getElementById('stif-auto');
         var cbFocus = document.getElementById('stif-focus');
+        var cbCompat = document.getElementById('stif-compat');
 
         function refreshUI() {
             cbEnable.checked = s.enabled;
@@ -576,6 +616,7 @@
             cbQuick.checked = s.quickCollapse;
             cbAuto.checked = s.autoAdjust;
             cbFocus.checked = s.focusAfterSend;
+            cbCompat.checked = s.listenerCompat;
             content.style.display = s.collapsed ? 'none' : 'block';
             icon.classList.toggle('down', s.collapsed);
             icon.classList.toggle('up', !s.collapsed);
@@ -583,6 +624,7 @@
             icon.classList.toggle('fa-circle-chevron-up', !s.collapsed);
             dot.classList.toggle('is-enabled', s.enabled);
             var parts = [];
+            var compatActive = !!window.__stInputFixListenerCompat;
             if (s.enabled) {
                 parts.push('已启用');
                 parts.push('高度 ' + s.height + 'px');
@@ -593,6 +635,7 @@
             } else {
                 parts.push('已停用');
             }
+            parts.push('热重载补丁 ' + (compatActive ? '生效' : (s.listenerCompat ? '待生效' : '关')));
             summary.textContent = parts.join(' · ');
             var logEl = document.getElementById('stif-statuslog');
             if (logEl) logEl.textContent = lastLog ? ('最近检测：' + lastLog) : '最近检测：等待中';
@@ -675,6 +718,14 @@
             applyAll();
             refreshUI();
         });
+        cbCompat.addEventListener('change', function () {
+            s.listenerCompat = cbCompat.checked;
+            save();
+            if (s.listenerCompat) installGlobalListenerCompatibility();
+            else if (!uninstallGlobalListenerCompatibility()) logStatus('补丁关闭将在下次刷新生效');
+            else logStatus('热重载兼容补丁已关闭');
+            refreshUI();
+        });
         document.getElementById('stif-dec').addEventListener('click', function () { bumpHeight(-4); });
         document.getElementById('stif-inc').addEventListener('click', function () { bumpHeight(4); });
         document.getElementById('stif-check').addEventListener('click', selfCheck);
@@ -692,6 +743,7 @@
         return true;
     }
 
+    installGlobalListenerCompatibility();
     installFocusGuard();
     installThemeObserverGuard();
     applyAll();

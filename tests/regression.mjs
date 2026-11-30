@@ -19,7 +19,7 @@ const [indexJs, styleCss, stStyleCss, stMobileCss, manifestText] = await Promise
 const manifest = JSON.parse(manifestText);
 const coreStyleCss = stStyleCss.replace(/^@import[^;]+;\s*$/gm, '');
 
-const scenarios = process.env.SCENARIO ? [process.env.SCENARIO] : ['mobile-enabled', 'mobile-disabled', 'mobile-disable-runtime', 'mobile-pin-off', 'mobile-auto-off', 'desktop', 'keyboard-visual', 'keyboard-resizes-content', 'keyboard-close', 'address-bar', 'panel-native', 'panel-toggle', 'height-change', 'typing', 'foreign-focus-stall', 'foreign-auto-focus', 'foreign-focus-release', 'foreign-theme-observer', 'update-path'];
+const scenarios = process.env.SCENARIO ? [process.env.SCENARIO] : ['mobile-enabled', 'mobile-disabled', 'mobile-disable-runtime', 'mobile-pin-off', 'mobile-auto-off', 'desktop', 'keyboard-visual', 'keyboard-resizes-content', 'keyboard-close', 'address-bar', 'panel-native', 'panel-toggle', 'height-change', 'typing', 'foreign-focus-stall', 'foreign-auto-focus', 'foreign-focus-release', 'foreign-theme-observer', 'update-path', 'listener-compat', 'compat-off', 'compat-disable-runtime', 'compat-with-input-disabled'];
 const browser = process.env.BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 let html;
 
@@ -30,7 +30,7 @@ const server = http.createServer((req, res) => {
 
 function fixture(scenario) {
     const mobile = scenario.startsWith('mobile') || scenario.startsWith('keyboard') || scenario.startsWith('foreign-') || scenario === 'address-bar' || scenario === 'height-change';
-    const disabled = scenario === 'mobile-disabled';
+    const disabled = scenario === 'mobile-disabled' || scenario === 'compat-with-input-disabled';
     const pinOff = scenario === 'mobile-pin-off';
     return `<!doctype html>
 <html><head><meta charset="utf-8"><style>${coreStyleCss}</style><style>${stMobileCss}</style><style>${styleCss}</style>
@@ -48,7 +48,7 @@ body { margin: 0; }
   const scenario = ${JSON.stringify(scenario)};
   const mobile = ${mobile};
   localStorage.clear();
-  localStorage.setItem('st-input-fix-settings', JSON.stringify({ enabled: ${!disabled}, height: 44, pinKeyboard: ${!pinOff}, collapsed: false, focusAfterSend: false, autoAdjust: ${scenario !== 'mobile-auto-off'}, quickCollapse: true }));
+  localStorage.setItem('st-input-fix-settings', JSON.stringify({ enabled: ${!disabled}, height: 44, pinKeyboard: ${!pinOff}, collapsed: false, focusAfterSend: false, autoAdjust: ${scenario !== 'mobile-auto-off'}, quickCollapse: true, listenerCompat: ${!scenario.includes('compat-off')} }));
   window.matchMedia = query => ({ matches: mobile && query.includes('pointer: coarse'), media: query, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; } });
   if (mobile) window.ontouchstart = null;
   const vv = new EventTarget();
@@ -71,6 +71,23 @@ body { margin: 0; }
     content.style.display = open ? 'block' : 'none';
     drawer.dispatchEvent(new Event('inline-drawer-toggle'));
   });
+})();
+</script>
+<script>
+(() => {
+  if (!${JSON.stringify(scenario)}.includes('compat')) return;
+  const nativeAdd = window.addEventListener;
+  const nativeRemove = window.removeEventListener;
+  window.addEventListener = function (type, listener, options) {
+    'use strict';
+    if (this == null) throw new TypeError('Invalid value used as weak map key');
+    return nativeAdd.call(this, type, listener, options);
+  };
+  window.removeEventListener = function (type, listener, options) {
+    'use strict';
+    if (this == null) throw new TypeError('Invalid value used as weak map key');
+    return nativeRemove.call(this, type, listener, options);
+  };
 })();
 </script>
 <script>${indexJs}</script>
@@ -268,6 +285,37 @@ body { margin: 0; }
       test('updater uses the actual installed extension folder',
           window.__updateBody && window.__updateBody.extensionName === 'custom-folder',
           window.__updateBody);
+    }
+    if (scenario === 'listener-compat') {
+      let called = false;
+      let listenerError = '';
+      const listener = () => { called = true; };
+      try { window.addEventListener.call(undefined, 'stif-compat-test', listener); dispatchEvent(new Event('stif-compat-test')); } catch (e) {
+        listenerError = String(e && e.message || e);
+      }
+      test('bare global listeners keep window as receiver', called && !listenerError, listenerError);
+    }
+    if (scenario === 'compat-off') {
+      let threw = false;
+      try { window.addEventListener.call(undefined, 'stif-compat-off', () => {}); } catch (e) { threw = true; }
+      test('disabled compatibility preserves foreign wrapper behavior', threw, { threw, compatActive: !!window.__stInputFixListenerCompat, setting: JSON.parse(localStorage.getItem('st-input-fix-settings')).listenerCompat, listenerSource: String(window.addEventListener).slice(0,120) });
+    }
+    if (scenario === 'compat-disable-runtime') {
+      const cb = document.getElementById('stif-compat');
+      cb.checked = false;
+      cb.dispatchEvent(new Event('change', { bubbles: true }));
+      await wait(30);
+      let threw = false;
+      try { window.addEventListener.call(undefined, 'stif-compat-disabled', () => {}); } catch (e) { threw = true; }
+      const saved = JSON.parse(localStorage.getItem('st-input-fix-settings'));
+      test('runtime compatibility toggle persists and uninstalls itself', threw && saved.listenerCompat === false, { threw, saved: saved.listenerCompat });
+    }
+    if (scenario === 'compat-with-input-disabled') {
+      let called = false;
+      const listener = () => { called = true; };
+      window.addEventListener.call(undefined, 'stif-compat-independent', listener);
+      dispatchEvent(new Event('stif-compat-independent'));
+      test('input fix disabled preserves compatibility patch', Math.abs(ta.getBoundingClientRect().height - nativeHeight) <= 1 && called);
     }
     if (scenario === 'typing') {
       ta.focus();
