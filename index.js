@@ -1,13 +1,14 @@
 (function () {
     'use strict';
 
-    var VERSION = 'v3.21';
-    var CURRENT_VERSION = '3.21.0';
+    var VERSION = 'v3.22';
+    var CURRENT_VERSION = '3.22.0';
     var KEY = 'st-input-fix-settings';
     var IS_TOUCH = window.matchMedia
         ? window.matchMedia('(pointer: coarse)').matches
         : ('ontouchstart' in window);
     var KB_MIN = 120;
+    var FOCUS_GRACE_MS = 1200;
     var UPDATE_URL = 'https://raw.githubusercontent.com/smyzbrm/st-input-fix/main/manifest.json';
     var DEFAULTS = {
         enabled: true,
@@ -42,6 +43,10 @@
     var pinTimer = null;
     var focusObserver = null;
     var lastLog = '';
+    var directFocusTarget = null;
+    var focusGraceTarget = null;
+    var focusGraceTimer = null;
+    var nativeBlur = null;
 
     function save() {
         try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {}
@@ -64,6 +69,7 @@
         } else {
             root.classList.remove('st-input-fix-enabled');
             root.style.removeProperty('--stif-height');
+            clearFocusProtection();
             closeKeyboard();
         }
         updateFocusObserver();
@@ -217,29 +223,76 @@
         }
     }
 
+    function getComposerTarget(event) {
+        var target = event.target;
+        return target instanceof Element && target.closest ? target.closest('textarea#send_textarea') : null;
+    }
+
+    function clearFocusProtection() {
+        directFocusTarget = null;
+        focusGraceTarget = null;
+        if (focusGraceTimer) {
+            clearTimeout(focusGraceTimer);
+            focusGraceTimer = null;
+        }
+    }
+
+    function shouldProtectComposerFocus(element) {
+        return active()
+            && element && element.id === 'send_textarea'
+            && document.activeElement === element
+            && (directFocusTarget === element || focusGraceTarget === element);
+    }
+
+    function installFocusGuard() {
+        if (!IS_TOUCH || nativeBlur || typeof HTMLElement.prototype.blur !== 'function') return;
+        nativeBlur = HTMLElement.prototype.blur;
+        function guardedBlur() {
+            if (shouldProtectComposerFocus(this)) return;
+            return nativeBlur.apply(this, arguments);
+        }
+        HTMLElement.prototype.blur = guardedBlur;
+    }
+
     function onPointerDown(event) {
-        var ta = document.getElementById('send_textarea');
-        if (ta && event.target === ta) captureBaseline();
+        var ta = getComposerTarget(event);
+        clearFocusProtection();
+        if (ta && active()) directFocusTarget = ta;
+        if (ta) captureBaseline();
     }
 
     function onFocusIn(event) {
         var ta = document.getElementById('send_textarea');
         if (!ta || event.target !== ta) return;
+        if (directFocusTarget === ta && active()) {
+            focusGraceTarget = ta;
+            if (focusGraceTimer) clearTimeout(focusGraceTimer);
+            focusGraceTimer = setTimeout(function () {
+                if (focusGraceTarget === ta) focusGraceTarget = null;
+                focusGraceTimer = null;
+            }, FOCUS_GRACE_MS);
+        }
+        directFocusTarget = null;
         if (!keyboardBaseline) captureBaseline();
     }
 
     function onFocusOut(event) {
         var ta = document.getElementById('send_textarea');
-        if (ta && event.target === ta) scheduleClose();
+        if (ta && event.target === ta) {
+            clearFocusProtection();
+            scheduleClose();
+        }
     }
 
     function onOrientationChange() {
+        clearFocusProtection();
         closeKeyboard();
         keyboardBaseline = 0;
     }
 
     function onVisibilityChange() {
         if (document.visibilityState !== 'visible') {
+            clearFocusProtection();
             closeKeyboard();
             keyboardBaseline = 0;
         }
@@ -555,6 +608,7 @@
         return true;
     }
 
+    installFocusGuard();
     applyAll();
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', applyAll, { once: true });
@@ -564,6 +618,10 @@
     window.addEventListener('orientationchange', onOrientationChange, { passive: true });
     document.addEventListener('visibilitychange', onVisibilityChange, { passive: true });
     document.addEventListener('pointerdown', onPointerDown, true);
+    if (!window.PointerEvent) {
+        document.addEventListener('touchstart', onPointerDown, { capture: true, passive: true });
+        document.addEventListener('mousedown', onPointerDown, true);
+    }
     document.addEventListener('focusin', onFocusIn, true);
     document.addEventListener('focusout', onFocusOut, true);
     if (window.visualViewport) {

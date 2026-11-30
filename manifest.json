@@ -1,12 +1,12 @@
 {
   "display_name": "酒馆输入框修复助手",
-  "loading_order": 10,
+  "loading_order": -2000,
   "requires": [],
   "optional": [],
-  "js": "index.js",
+  "js": "index.js?ver=3.22.0",
   "css": "style.css",
   "author": "Doubao",
-  "version": "3.21.0",
+  "version": "3.22.0",
   "homePage": "",
   "auto_update": true
 }
