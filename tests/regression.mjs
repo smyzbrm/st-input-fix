@@ -19,7 +19,7 @@ const [indexJs, styleCss, stStyleCss, stMobileCss, manifestText] = await Promise
 const manifest = JSON.parse(manifestText);
 const coreStyleCss = stStyleCss.replace(/^@import[^;]+;\s*$/gm, '');
 
-const scenarios = process.env.SCENARIO ? [process.env.SCENARIO] : ['mobile-enabled', 'mobile-disabled', 'mobile-disable-runtime', 'mobile-pin-off', 'mobile-auto-off', 'desktop', 'keyboard-visual', 'keyboard-resizes-content', 'keyboard-close', 'address-bar', 'panel-native', 'panel-toggle', 'height-change', 'typing', 'foreign-focus-stall', 'foreign-auto-focus', 'foreign-focus-release'];
+const scenarios = process.env.SCENARIO ? [process.env.SCENARIO] : ['mobile-enabled', 'mobile-disabled', 'mobile-disable-runtime', 'mobile-pin-off', 'mobile-auto-off', 'desktop', 'keyboard-visual', 'keyboard-resizes-content', 'keyboard-close', 'address-bar', 'panel-native', 'panel-toggle', 'height-change', 'typing', 'foreign-focus-stall', 'foreign-auto-focus', 'foreign-focus-release', 'foreign-theme-observer'];
 const browser = process.env.BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 let html;
 
@@ -82,6 +82,7 @@ body { margin: 0; }
 <script>
 (() => {
   const scenario = ${JSON.stringify(scenario)};
+  if (scenario === 'foreign-theme-observer') return;
   if (!scenario.startsWith('foreign-')) return;
   const textarea = document.getElementById('send_textarea');
   let directTarget = null;
@@ -236,6 +237,26 @@ body { margin: 0; }
       ta.blur();
       test('focus protection expires instead of trapping focus', document.activeElement !== ta);
     }
+    if (scenario === 'foreign-theme-observer') {
+      window.dispatchEvent(new Event('load'));
+      document.documentElement.style.setProperty('--stif-height', '44px');
+      await wait(50);
+      window.__themeCalls = 0;
+      window.__otherCalls = 0;
+      new MutationObserver(function kimiColoredTextInkFixProbe() { window.__themeCalls++; }).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+      new MutationObserver(function unrelatedObserver() { window.__otherCalls++; }).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+      document.documentElement.style.setProperty('--doc-height', '500px');
+      document.documentElement.style.setProperty('--gds-viewport-height', '500px');
+      document.documentElement.style.setProperty('--stif-sheld-height', '500px');
+      document.documentElement.style.setProperty('--stif-height', '44px');
+      document.documentElement.style.position = 'fixed';
+      await wait(30);
+      test('viewport-only changes skip foreign color recalculation', window.__themeCalls === 0, { themeCalls: window.__themeCalls });
+      test('unrelated observers still receive viewport changes', window.__otherCalls > 0, { otherCalls: window.__otherCalls });
+      document.documentElement.style.setProperty('--SmartThemeBodyColor', '#123456');
+      await wait(30);
+      test('real theme changes still reach foreign color calculation', window.__themeCalls === 1, { themeCalls: window.__themeCalls });
+    }
     if (scenario === 'typing') {
       ta.focus();
       ta.value = '回归测试';
@@ -267,7 +288,7 @@ try {
                 '--virtual-time-budget=2500', '--dump-dom', `http://127.0.0.1:${port}/?scenario=${scenario}`,
             ], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 15000 }));
         } finally {
-            await rm(scenarioProfile, { recursive: true, force: true });
+            await rm(scenarioProfile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
         }
         const match = output.match(/<pre id="stif-test-results">([\s\S]*?)<\/pre>/);
         assert.ok(match, `missing results for ${scenario}`);

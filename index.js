@@ -1,8 +1,8 @@
 (function () {
     'use strict';
 
-    var VERSION = 'v3.23';
-    var CURRENT_VERSION = '3.23.0';
+    var VERSION = 'v3.24';
+    var CURRENT_VERSION = '3.24.0';
     var KEY = 'st-input-fix-settings';
     var IS_TOUCH = window.matchMedia
         ? window.matchMedia('(pointer: coarse)').matches
@@ -47,6 +47,7 @@
     var focusGraceTarget = null;
     var focusGraceTimer = null;
     var nativeBlur = null;
+    var nativeMutationObserver = window.MutationObserver;
     var orientation = window.screen.orientation;
     var lastOrientationAngle = orientation && typeof orientation.angle === 'number'
         ? orientation.angle
@@ -306,6 +307,61 @@
             closeKeyboard();
             keyboardBaseline = 0;
         }
+    }
+
+    function installThemeObserverGuard() {
+        if (!IS_TOUCH || !nativeMutationObserver || nativeMutationObserver.__stInputFixGuard) return;
+
+        function ignoredStyleSignature(text) {
+            var declarations = String(text || '').split(';');
+            var names = [];
+            for (var i = 0; i < declarations.length; i++) {
+                var colon = declarations[i].indexOf(':');
+                if (colon === -1) continue;
+                var name = declarations[i].slice(0, colon).trim();
+                if (name === '--doc-height' || name === '--gds-viewport-height'
+                    || name === '--stif-sheld-height' || name === '--stif-height'
+                    || name === 'position') continue;
+                names.push(name + ':' + declarations[i].slice(colon + 1).trim());
+            }
+            return names.sort().join(';');
+        }
+
+        function shouldIgnore(records, callback, previousStyle) {
+            if (!records.length || !/kimiColoredTextInkFix|_kinkRetryLeft/.test(String(callback))) return false;
+            for (var i = 0; i < records.length; i++) {
+                var record = records[i];
+                if (record.type !== 'attributes' || record.target !== root
+                    || record.attributeName !== 'style') return false;
+            }
+            return ignoredStyleSignature(previousStyle) === ignoredStyleSignature(root.style.cssText);
+        }
+
+        function GuardedMutationObserver(callback) {
+            var self;
+            var previousRootStyle = root.style.cssText;
+            var observer = new nativeMutationObserver(function (records) {
+                var rootStyleChanged = false;
+                for (var i = 0; i < records.length; i++) {
+                    if (records[i].target === root && records[i].attributeName === 'style') {
+                        rootStyleChanged = true;
+                        break;
+                    }
+                }
+                if (!shouldIgnore(records, callback, previousRootStyle)) callback.call(self, records, observer);
+                if (rootStyleChanged) previousRootStyle = root.style.cssText;
+            });
+            var nativeObserve = observer.observe;
+            observer.observe = function (target, options) {
+                if (target === root) previousRootStyle = root.style.cssText;
+                return nativeObserve.call(this, target, options);
+            };
+            self = observer;
+            return observer;
+        }
+        GuardedMutationObserver.prototype = nativeMutationObserver.prototype;
+        GuardedMutationObserver.__stInputFixGuard = true;
+        window.MutationObserver = GuardedMutationObserver;
     }
 
     function logStatus(message) {
@@ -619,6 +675,7 @@
     }
 
     installFocusGuard();
+    installThemeObserverGuard();
     applyAll();
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', applyAll, { once: true });
