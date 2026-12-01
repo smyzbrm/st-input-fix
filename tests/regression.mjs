@@ -19,7 +19,7 @@ const [indexJs, styleCss, stStyleCss, stMobileCss, manifestText] = await Promise
 const manifest = JSON.parse(manifestText);
 const coreStyleCss = stStyleCss.replace(/^@import[^;]+;\s*$/gm, '');
 
-const scenarios = process.env.SCENARIO ? [process.env.SCENARIO] : ['mobile-enabled', 'mobile-disabled', 'mobile-disable-runtime', 'mobile-pin-off', 'mobile-auto-off', 'desktop', 'keyboard-visual', 'keyboard-resizes-content', 'keyboard-close', 'address-bar', 'panel-native', 'panel-toggle', 'height-change', 'typing', 'foreign-focus-stall', 'foreign-auto-focus', 'foreign-focus-release', 'foreign-theme-observer', 'update-path', 'listener-compat', 'compat-off', 'compat-disable-runtime', 'compat-with-input-disabled'];
+const scenarios = process.env.SCENARIO ? [process.env.SCENARIO] : ['mobile-enabled', 'mobile-disabled', 'mobile-disable-runtime', 'mobile-pin-off', 'mobile-auto-off', 'desktop', 'keyboard-visual', 'keyboard-resizes-content', 'keyboard-close', 'address-bar', 'panel-native', 'panel-toggle', 'height-change', 'typing', 'foreign-focus-stall', 'foreign-auto-focus', 'foreign-focus-release', 'foreign-theme-observer', 'update-path', 'listener-compat', 'compat-off', 'compat-disable-runtime', 'compat-with-input-disabled', '60du-broken', '60du-healthy', '60du-late', '60du-off'];
 const browser = process.env.BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 let html;
 
@@ -48,7 +48,7 @@ body { margin: 0; }
   const scenario = ${JSON.stringify(scenario)};
   const mobile = ${mobile};
   localStorage.clear();
-  localStorage.setItem('st-input-fix-settings', JSON.stringify({ enabled: ${!disabled}, height: 44, pinKeyboard: ${!pinOff}, collapsed: false, focusAfterSend: false, autoAdjust: ${scenario !== 'mobile-auto-off'}, quickCollapse: true, listenerCompat: ${!scenario.includes('compat-off')} }));
+  localStorage.setItem('st-input-fix-settings', JSON.stringify({ enabled: ${!disabled}, height: 44, pinKeyboard: ${!pinOff}, collapsed: false, focusAfterSend: false, autoAdjust: ${scenario !== 'mobile-auto-off'}, quickCollapse: true, listenerCompat: ${!scenario.includes('compat-off')}, guard60du: ${!scenario.includes('60du-off')} }));
   window.matchMedia = query => ({ matches: mobile && query.includes('pointer: coarse'), media: query, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; } });
   if (mobile) window.ontouchstart = null;
   const vv = new EventTarget();
@@ -88,6 +88,31 @@ body { margin: 0; }
     if (this == null) throw new TypeError('Invalid value used as weak map key');
     return nativeRemove.call(this, type, listener, options);
   };
+})();
+</script>
+<script>
+(() => {
+  const scenario = ${JSON.stringify(scenario)};
+  if (!scenario.startsWith('60du-')) return;
+  window.__stInputFix60duMs = { stuck: 40, error: 40, start: 40 };
+  const seedBroken = () => {
+    const link = document.createElement('link');
+    link.id = 'mist-theme-link';
+    document.head.appendChild(link);
+    const canvas = document.createElement('div');
+    canvas.id = 'mist-chat-canvas';
+    document.body.appendChild(canvas);
+    document.body.classList.add('mist-night');
+    document.body.style.setProperty('--mist-font-size', '14px');
+    const stray = document.createElement('div');
+    stray.className = 'mist-native-drawer-heading';
+    document.getElementById('sheld').appendChild(stray);
+  };
+  if (scenario === '60du-broken' || scenario === '60du-off') seedBroken();
+  if (scenario === '60du-healthy') {
+    seedBroken();
+    document.body.classList.add('mist-ui-ready');
+  }
 })();
 </script>
 <script>${indexJs}</script>
@@ -322,6 +347,42 @@ body { margin: 0; }
       ta.value = '回归测试';
       ta.dispatchEvent(new Event('input', { bubbles: true }));
       test('textarea remains editable', !ta.readOnly && !ta.disabled && ta.value === '回归测试' && document.activeElement === ta);
+    }
+    if (scenario === '60du-broken') {
+      await wait(250);
+      test('broken 60du residue is auto-scrubbed',
+        !document.getElementById('mist-theme-link') && !document.getElementById('mist-chat-canvas')
+        && !document.body.classList.contains('mist-night')
+        && !document.body.style.getPropertyValue('--mist-font-size')
+        && !document.querySelector('.mist-native-drawer-heading'));
+      const cb = document.getElementById('stif-60du');
+      test('guard switch visible and on', !!cb && cb.checked === true);
+    }
+    if (scenario === '60du-healthy') {
+      await wait(250);
+      test('healthy 60du theme untouched by guard',
+        !!document.getElementById('mist-theme-link')
+        && document.body.classList.contains('mist-night')
+        && document.body.classList.contains('mist-ui-ready'));
+    }
+    if (scenario === '60du-late') {
+      const l1 = document.createElement('link');
+      l1.id = 'mist-theme-link';
+      document.head.appendChild(l1);
+      await wait(250);
+      test('late half-applied theme scrubbed', !document.getElementById('mist-theme-link'));
+      const l2 = document.createElement('link');
+      l2.id = 'mist-theme-link';
+      document.head.appendChild(l2);
+      document.body.classList.add('mist-ui-ready');
+      await wait(250);
+      test('late healthy activation cancels scrub', !!document.getElementById('mist-theme-link'));
+    }
+    if (scenario === '60du-off') {
+      await wait(250);
+      test('guard off leaves residue untouched', !!document.getElementById('mist-theme-link') && !!document.getElementById('mist-chat-canvas'));
+      const cb = document.getElementById('stif-60du');
+      test('guard off persisted', !!cb && cb.checked === false && JSON.parse(localStorage.getItem('st-input-fix-settings')).guard60du === false);
     }
     finish();
   })().catch(error => {

@@ -1,8 +1,8 @@
 (function () {
     'use strict';
 
-    var VERSION = 'v3.24.2';
-    var CURRENT_VERSION = '3.24.2';
+    var VERSION = 'v3.25.0';
+    var CURRENT_VERSION = '3.25.0';
     var SCRIPT_URL = (function () {
         if (document.currentScript && document.currentScript.src) return document.currentScript.src;
         try {
@@ -27,7 +27,8 @@
         focusAfterSend: false,
         autoAdjust: true,
         quickCollapse: true,
-        listenerCompat: true
+        listenerCompat: true,
+        guard60du: true
     };
     var s = Object.assign({}, DEFAULTS);
 
@@ -45,6 +46,7 @@
     s.autoAdjust = s.autoAdjust !== false;
     s.quickCollapse = s.quickCollapse !== false;
     s.listenerCompat = s.listenerCompat !== false;
+    s.guard60du = s.guard60du !== false;
 
     var root = document.documentElement;
     var keyboardOpen = false;
@@ -411,6 +413,96 @@
         window.MutationObserver = GuardedMutationObserver;
     }
 
+    var sixtyDuTimer = null;
+    var sixtyDuObserver = null;
+
+    function sixtyDuMs(kind) {
+        var o = window.__stInputFix60duMs;
+        if (o && typeof o[kind] === 'number') return o[kind];
+        return kind === 'stuck' ? 8000 : 3000;
+    }
+
+    function sixtyDuLink() { return document.getElementById('mist-theme-link'); }
+
+    function sixtyDuReady() {
+        return !!document.body && document.body.classList.contains('mist-ui-ready');
+    }
+
+    function scrubSixtyDu(reason) {
+        var ids = ['mist-theme-link', 'mist-chat-canvas', 'mist-shortcuts', 'mist-panel'];
+        var removed = false;
+        var i;
+        for (i = 0; i < ids.length; i++) {
+            var el = document.getElementById(ids[i]);
+            if (el) { el.remove(); removed = true; }
+        }
+        var nodes = document.querySelectorAll('[class]');
+        for (i = 0; i < nodes.length; i++) {
+            var list = nodes[i].classList;
+            for (var k = list.length - 1; k >= 0; k--) {
+                if (String(list[k]).indexOf('mist-') === 0) { list.remove(list[k]); removed = true; }
+            }
+        }
+        var styled = document.querySelectorAll('[style]');
+        for (i = 0; i < styled.length; i++) {
+            var names = [];
+            for (var p = 0; p < styled[i].style.length; p++) {
+                var nm = styled[i].style[p];
+                if (nm.indexOf('--mist-') === 0) names.push(nm);
+            }
+            for (var q = 0; q < names.length; q++) { styled[i].style.removeProperty(names[q]); removed = true; }
+        }
+        if (removed) logStatus('60度守卫：已撤销残留（' + reason + '）');
+    }
+
+    function sixtyDuCheck(delayKind, reason) {
+        if (!s.guard60du) return;
+        if (sixtyDuTimer) clearTimeout(sixtyDuTimer);
+        sixtyDuTimer = setTimeout(function () {
+            sixtyDuTimer = null;
+            if (!s.guard60du) return;
+            if (sixtyDuLink() && !sixtyDuReady()) scrubSixtyDu(reason);
+        }, sixtyDuMs(delayKind));
+    }
+
+    function onSixtyDuWindowError() {
+        if (!s.guard60du) return;
+        if (sixtyDuLink() && !sixtyDuReady()) sixtyDuCheck('error', '页面报错');
+    }
+
+    function installSixtyDuGuard() {
+        if (sixtyDuObserver || !window.MutationObserver) return;
+        sixtyDuObserver = new MutationObserver(function (records) {
+            if (!s.guard60du) return;
+            for (var i = 0; i < records.length; i++) {
+                var record = records[i];
+                if (record.type === 'childList') {
+                    for (var n = 0; n < record.addedNodes.length; n++) {
+                        if (record.addedNodes[n] && record.addedNodes[n].id === 'mist-theme-link') {
+                            sixtyDuCheck('stuck', '样式挂起');
+                        }
+                    }
+                } else if (record.type === 'attributes' && record.target === document.body
+                    && sixtyDuTimer && sixtyDuReady()) {
+                    clearTimeout(sixtyDuTimer);
+                    sixtyDuTimer = null;
+                }
+            }
+        });
+        if (document.head) sixtyDuObserver.observe(document.head, { childList: true });
+        if (document.body) {
+            sixtyDuObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+            if (sixtyDuLink() && !sixtyDuReady()) sixtyDuCheck('start', '启动残留');
+        }
+        window.addEventListener('error', onSixtyDuWindowError, true);
+    }
+
+    function uninstallSixtyDuGuard() {
+        if (sixtyDuObserver) { sixtyDuObserver.disconnect(); sixtyDuObserver = null; }
+        if (sixtyDuTimer) { clearTimeout(sixtyDuTimer); sixtyDuTimer = null; }
+        window.removeEventListener('error', onSixtyDuWindowError, true);
+    }
+
     function logStatus(message) {
         lastLog = message;
         var el = document.getElementById('stif-statuslog');
@@ -586,6 +678,7 @@
                             '<label class="checkbox_label"><input type="checkbox" id="stif-auto"> 自动检测并调节</label>' +
                             '<label class="checkbox_label"><input type="checkbox" id="stif-focus"> 发送后自动聚焦输入框</label>' +
                             '<label class="checkbox_label"><input type="checkbox" id="stif-compat"> 热重载兼容补丁</label>' +
+                            '<label class="checkbox_label"><input type="checkbox" id="stif-60du"> 60度守卫</label>' +
                             '<div class="stif-actions"><button id="stif-check" type="button" class="menu_button">立即自检</button><button id="stif-reset" type="button" class="menu_button">恢复默认</button></div>' +
                         '</div>' +
                     '</div>' +
@@ -608,6 +701,7 @@
         var cbAuto = document.getElementById('stif-auto');
         var cbFocus = document.getElementById('stif-focus');
         var cbCompat = document.getElementById('stif-compat');
+        var cb60du = document.getElementById('stif-60du');
 
         function refreshUI() {
             cbEnable.checked = s.enabled;
@@ -617,6 +711,7 @@
             cbAuto.checked = s.autoAdjust;
             cbFocus.checked = s.focusAfterSend;
             cbCompat.checked = s.listenerCompat;
+            cb60du.checked = s.guard60du;
             content.style.display = s.collapsed ? 'none' : 'block';
             icon.classList.toggle('down', s.collapsed);
             icon.classList.toggle('up', !s.collapsed);
@@ -636,6 +731,7 @@
                 parts.push('已停用');
             }
             parts.push('热重载补丁 ' + (compatActive ? '生效' : (s.listenerCompat ? '待生效' : '关')));
+            parts.push('60度守卫 ' + (s.guard60du ? '开' : '关'));
             summary.textContent = parts.join(' · ');
             var logEl = document.getElementById('stif-statuslog');
             if (logEl) logEl.textContent = lastLog ? ('最近检测：' + lastLog) : '最近检测：等待中';
@@ -726,6 +822,13 @@
             else logStatus('热重载兼容补丁已关闭');
             refreshUI();
         });
+        cb60du.addEventListener('change', function () {
+            s.guard60du = cb60du.checked;
+            save();
+            if (s.guard60du) installSixtyDuGuard();
+            else uninstallSixtyDuGuard();
+            refreshUI();
+        });
         document.getElementById('stif-dec').addEventListener('click', function () { bumpHeight(-4); });
         document.getElementById('stif-inc').addEventListener('click', function () { bumpHeight(4); });
         document.getElementById('stif-check').addEventListener('click', selfCheck);
@@ -746,6 +849,7 @@
     installGlobalListenerCompatibility();
     installFocusGuard();
     installThemeObserverGuard();
+    installSixtyDuGuard();
     applyAll();
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', applyAll, { once: true });
